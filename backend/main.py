@@ -1,15 +1,6 @@
-from contextlib import asynccontextmanager
-from fastapi import FastAPI, Depends, HTTPException, status, Query
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-from typing import Optional,List
-from datetime import datetime
-import schemas,models
-import models
-from database import engine, Base, get_db
-from schemas import TaskCreate, TaskResponse
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from routers import tasks
+from routers import auth, tasks, users
 
 
 app = FastAPI()
@@ -25,6 +16,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth.router)
+app.include_router(users.Router)
 app.include_router(tasks.Router)
 
 

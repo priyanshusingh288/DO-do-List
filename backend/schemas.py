@@ -31,6 +31,14 @@ class TaskUpdate(BaseModel):
     end_time:datetime | None = None
     remind:datetime |None = None
 
+    @model_validator(mode="after")
+    def validate_schedule(self):
+        if self.start_time and self.end_time and self.end_time <= self.start_time:
+            raise ValueError("end time strictly should be after start time")
+        if self.remind and self.start_time and self.remind > self.start_time:
+            raise ValueError("remind time cannot be set after start_time")
+        return self
+
 class Usercreate(BaseModel):
     email:EmailStr
     password:str
@@ -40,8 +48,7 @@ class UserResponse(BaseModel):
     email:EmailStr
     is_active:bool
 
-    class config:
-        from_attributes :True
+    model_config = ConfigDict(from_attributes=True)
 
 class Token(BaseModel):
     access_token: str
