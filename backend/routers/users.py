@@ -11,9 +11,9 @@ router = APIRouter(
     tags=["users"]
 )
 
-@router("/", status_code = status.HTTP_201_CREATED , response_model = schemas.UserResponse)
+@router.post("/", status_code=status.HTTP_201_CREATED, response_model=schemas.UserResponse)
 async def create_user(user: schemas.Usercreate, db: AsyncSession = Depends(get_db)):
-    existing = await db.execute(select(models.user).where(models.User.email == user.email))
+    existing = await db.execute(select(models.User).where(models.User.email == user.email))
     if existing.scalar_one_or_none():
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -22,17 +22,17 @@ async def create_user(user: schemas.Usercreate, db: AsyncSession = Depends(get_d
 
     hashed_pw = security.hash(user.password)
 
-    new_user = models.user(
+    new_user = models.User(
           email = user.email,
           hashed_password = hashed_pw,
     )
 
     db.add(new_user)
     await db.commit()
-    await db.refresh()
+    await db.refresh(new_user)
     return new_user
 
-@router.get("/{id}", response_model=schemas.UserResponse)
+@router.get("/{id}", status_code=status.HTTP_201_CREATED, response_model=schemas.UserResponse)
 async def get_user(id: int, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(models.User).where(models.User.id == id))
     user = result.scalar_one_or_none()
