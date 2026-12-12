@@ -1,16 +1,19 @@
-from fastapi import APIRouter, HTTPException, Depends, status, Query
-from typing import Optional, List
 from datetime import datetime
-from sqlalchemy.ext.asyncio import AsyncSession
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
-import models, schemas
+from sqlalchemy.ext.asyncio import AsyncSession
+
+import models
+import schemas
 from database import get_db
 from schemas import TaskCreate, TaskResponse
 from tokenpipe import get_current_user
 
 Router = APIRouter(
     prefix="/tasks",
-    tags=["tasks"]
+    tags=["tasks"],
 )
 
 
@@ -39,13 +42,13 @@ async def Create_tasks(
     db.add(new_task)
     await db.commit()
     await db.refresh(new_task)
-
     return new_task
+
 
 @Router.get("/", response_model=List[TaskResponse])
 async def get_tasks(
-    start_date: Optional[datetime] = Query(None, description="start of calender splice"),
-    end_date: Optional[datetime] = Query(None, description="end of calender splice"),
+    start_date: Optional[datetime] = Query(None, description="start of calendar splice"),
+    end_date: Optional[datetime] = Query(None, description="end of calendar splice"),
     db: AsyncSession = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
@@ -59,8 +62,17 @@ async def get_tasks(
     stmt = stmt.order_by(models.Task.start_time.asc())
 
     result = await db.execute(stmt)
-    tasks = result.scalars().all()
-    return tasks        
+    return result.scalars().all()
+
+
+@Router.get("/{task_id}", response_model=TaskResponse)
+async def get_task(
+    task_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    return await _get_user_task(task_id, current_user.id, db)
+
 
 @Router.delete("/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_task(
@@ -69,10 +81,10 @@ async def delete_task(
     current_user: models.User = Depends(get_current_user),
 ):
     task = await _get_user_task(task_id, current_user.id, db)
-
     await db.delete(task)
     await db.commit()
     return None
+
 
 @Router.patch("/{task_id}/toggle", response_model=schemas.TaskResponse)
 async def toggle_tasks(
@@ -81,25 +93,24 @@ async def toggle_tasks(
     current_user: models.User = Depends(get_current_user),
 ):
     toggle_task = await _get_user_task(task_id, current_user.id, db)
-
     toggle_task.is_completed = not toggle_task.is_completed
-    
     await db.commit()
     await db.refresh(toggle_task)
     return toggle_task
 
 @Router.patch("/{task_id}", response_model=schemas.TaskResponse)
 async def update_task(
-    task_id: int, 
-    task_update: schemas.TaskUpdate, 
+    task_id: int,
+    task_update: schemas.TaskUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
     task = await _get_user_task(task_id, current_user.id, db)
 
     update_data = task_update.model_dump(exclude_unset=True)
-
     for key, value in update_data.items():
+        if value is None and key not in ("note", "remind"):
+            continue
         setattr(task, key, value)
 
     if task.end_time <= task.start_time:
