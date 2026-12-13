@@ -1,12 +1,7 @@
+import { Bell, Check, Clock, X } from 'lucide-react';
 import type { Task } from '../types/task';
-import { formatTimeRange, formatReminderTime } from '../utils/dateUtils';
-import {
-  X,
-  Bell,
-  Clock,
-  CheckCircle2,
-  Sparkles,
-} from 'lucide-react';
+import { formatReminderTime, formatTimeRange } from '../utils/dateUtils';
+import { sortTasksByStart } from '../utils/taskColors';
 
 interface RemindersModalProps {
   isOpen: boolean;
@@ -25,44 +20,40 @@ export const RemindersModal = ({
 }: RemindersModalProps) => {
   if (!isOpen) return null;
 
-  // Filter tasks that have reminders
-  const reminderTasks = tasks.filter((t) => !!t.remind);
+  const reminderTasks = sortTasksByStart(tasks.filter((t) => !!t.remind));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 select-none">
-      {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity"
+        className="fixed inset-0 bg-ink/35"
         onClick={onClose}
       />
 
-      {/* Surface */}
-      <div className="relative w-full max-w-lg bg-white rounded-3xl border border-[#E2EAE4] shadow-2xl p-6 sm:p-7 z-10 overflow-hidden animate-in fade-in zoom-in-95 duration-200 max-h-[92vh] flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-[#E2EAE4]">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-[#FFF7EB] text-[#C07B1A] flex items-center justify-center border border-[#FDE3B8]">
-              <Bell className="w-4 h-4 fill-[#EFA343] stroke-[#C07B1A]" />
-            </div>
-            <div>
-              <h3 className="text-lg font-bold text-[#15241B]">Scheduled Reminders</h3>
-              <p className="text-xs text-[#8A9A8F]">
-                {reminderTasks.length} reminder{reminderTasks.length === 1 ? '' : 's'} configured
-              </p>
-            </div>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="reminders-modal-title"
+        className="relative w-full max-w-lg bg-canvas rounded-[20px] border border-hairline shadow-[0_24px_60px_rgba(25,19,13,0.18)] p-6 z-10 max-h-[92vh] flex flex-col"
+      >
+        <div className="flex items-center justify-between pb-3 border-b border-hairline">
+          <div className="flex items-center gap-2.5">
+            <Bell className="w-4 h-4 text-accent-text" />
+            <h2 id="reminders-modal-title" className="text-[17px] font-semibold text-ink">
+              Scheduled Reminders
+            </h2>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-full text-[#8A9A8F] hover:text-[#15241B] hover:bg-[#F3F5EE] transition-colors"
+            aria-label="Close reminders modal"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-ink/60 hover:text-ink hover:bg-muted transition-colors cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto pt-3 space-y-3">
+        <div className="flex-1 overflow-y-auto pt-4 space-y-2.5">
           {reminderTasks.length > 0 ? (
             reminderTasks.map((t) => {
               const reminderTime = formatReminderTime(t.remind);
@@ -71,38 +62,43 @@ export const RemindersModal = ({
               return (
                 <div
                   key={t.id}
-                  className="p-3.5 rounded-2xl bg-[#FAF9F4] border border-[#E2EAE4] hover:border-[#CADBD0] transition-all flex items-start justify-between gap-3"
+                  className="p-3.5 rounded-[14px] bg-panel border border-hairline flex items-start justify-between gap-3"
                 >
                   <div className="flex items-start gap-2.5 min-w-0 flex-1">
                     <button
                       type="button"
                       onClick={() => onToggleTask(t.id)}
-                      className={`w-5 h-5 mt-0.5 rounded-full border-2 flex items-center justify-center transition-all ${
+                      aria-label={
                         t.is_completed
-                          ? 'bg-[#1E5338] border-[#1E5338] text-white'
-                          : 'border-[#CADBD0] bg-white hover:border-[#1E5338]'
+                          ? `Mark ${t.title} incomplete`
+                          : `Mark ${t.title} complete`
+                      }
+                      className={`w-5 h-5 mt-0.5 rounded-full border flex items-center justify-center shrink-0 cursor-pointer ${
+                        t.is_completed
+                          ? 'bg-ink border-ink text-canvas'
+                          : 'border-ink/30 bg-canvas'
                       }`}
                     >
-                      {t.is_completed && <CheckCircle2 className="w-3.5 h-3.5 text-white" />}
+                      {t.is_completed && <Check className="w-3 h-3 stroke-[2.5]" />}
                     </button>
 
                     <div className="min-w-0 flex-1">
-                      <h4
-                        className={`text-xs font-bold leading-tight ${
-                          t.is_completed ? 'line-through text-[#8A9A8F]' : 'text-[#15241B]'
+                      <h3
+                        className={`text-[14px] font-semibold leading-snug ${
+                          t.is_completed ? 'line-through text-ink/45' : 'text-ink'
                         }`}
                       >
                         {t.title}
-                      </h4>
+                      </h3>
 
                       <div className="flex flex-wrap items-center gap-2 mt-1.5">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFF7EB] text-[#C07B1A] border border-[#FDE3B8] text-[10px] font-bold">
-                          <Bell className="w-2.5 h-2.5 fill-[#C07B1A]" />
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-muted text-accent-text text-[11px] font-medium tabular-nums">
+                          <Bell className="w-2.5 h-2.5" />
                           Alert at {reminderTime}
                         </span>
 
-                        <span className="inline-flex items-center gap-1 text-[10px] text-[#8A9A8F]">
-                          <Clock className="w-2.5 h-2.5 text-[#1E5338]" />
+                        <span className="inline-flex items-center gap-1 text-[11px] text-ink/60 tabular-nums">
+                          <Clock className="w-3 h-3" />
                           {schedule}
                         </span>
                       </div>
@@ -115,32 +111,26 @@ export const RemindersModal = ({
                       onClose();
                       onEditTask(t);
                     }}
-                    className="text-[11px] font-semibold text-[#1E5338] hover:underline shrink-0"
+                    className="text-[12px] font-semibold text-accent-text hover:underline shrink-0 cursor-pointer"
                   >
-                    Adjust
+                    Edit
                   </button>
                 </div>
               );
             })
           ) : (
-            <div className="text-center py-10 px-4 bg-[#FAF9F4] rounded-2xl border border-dashed border-[#E2EAE4]">
-              <div className="w-12 h-12 rounded-full bg-[#EBF3ED] text-[#1E5338] flex items-center justify-center mx-auto mb-2">
-                <Sparkles className="w-5 h-5 text-[#EFA343]" />
-              </div>
-              <h4 className="text-sm font-bold text-[#15241B]">No Reminders Active</h4>
-              <p className="text-xs text-[#8A9A8F] max-w-xs mx-auto mt-1">
-                You haven’t set any reminders yet. Click on any task or the "+ Add task" button to set an alert before your task begins.
-              </p>
+            <div className="text-center py-8 px-4 bg-muted rounded-[14px] border border-hairline">
+              <Bell className="w-5 h-5 text-accent-text mx-auto mb-2" />
+              <p className="text-[14px] font-semibold text-ink">No Reminders Active</p>
             </div>
           )}
         </div>
 
-        {/* Footer */}
-        <div className="pt-3 border-t border-[#E2EAE4] flex justify-end">
+        <div className="pt-3 mt-3 border-t border-hairline flex justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-[#1E5338] text-white text-xs font-bold hover:bg-[#16442D]"
+            className="h-9 px-5 rounded-full bg-ink text-canvas text-[13px] font-semibold hover:opacity-90 cursor-pointer"
           >
             Close
           </button>
