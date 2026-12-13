@@ -1,7 +1,9 @@
 from fastapi import APIRouter, HTTPException, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 import models, schemas
+from tokenpipe import get_current_user
 from database import get_db
 from utils import security
 
@@ -28,12 +30,19 @@ async def create_user(user: schemas.Usercreate, db: AsyncSession = Depends(get_d
     )
 
     db.add(new_user)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="email already registered",
+        )
     await db.refresh(new_user)
     return new_user
 
-@router.get("/{id}", status_code=status.HTTP_201_CREATED, response_model=schemas.UserResponse)
-async def get_user(id: int, db: AsyncSession = Depends(get_db)):
+@router.get("/me", status_code=status.HTTP_200_OK, response_model=schemas.UserResponse)
+async def get_user(current_user = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(models.User).where(models.User.id == id))
     user = result.scalar_one_or_none()
 

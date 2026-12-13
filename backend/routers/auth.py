@@ -14,7 +14,7 @@ async def login(
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(
-        select(models.User).where(models.User.email == user_credentials.username)
+        select(models.User).where(models.User.email == user_credentials.username.strip().lower())
     )
     user = result.scalar_one_or_none()
 
@@ -23,6 +23,11 @@ async def login(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid credentials",
             headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code = status.HTTP_403_FORBIDDEN,
+            detail = "user is not active"
         )
 
     access_token = tokenpipe.create_token(data={"sub": user.email})

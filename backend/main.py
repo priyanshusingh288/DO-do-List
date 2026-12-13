@@ -35,7 +35,6 @@ app.include_router(tasks.Router)
 def root():
     return {"message": "API is running"}
 
-
 @app.get("/health")
 def health():
     return {"status": "ok"}

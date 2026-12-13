@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator,EmailStr
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator,EmailStr,Field
 from typing import Optional
 
 def _to_aware_utc(dt: datetime | None) -> datetime | None:
@@ -62,8 +62,23 @@ class TaskUpdate(BaseModel):
 
 
 class Usercreate(BaseModel):
-    email:EmailStr
-    password:str
+    email:EmailStr = Field(min_length=1,max_length=200)
+    password:str = Field(min_length = 8 , max_length = 72)
+
+    @field_validator("email" , mode="before")
+    @classmethod
+    def email_validator(cls ,v : str) ->str:
+        return v.strip().lower()
+    
+    @field_validator("password")
+    @classmethod
+    def check_password_validator(cls , v :str) -> str:
+        if not v.strip():
+            raise ValueError("password cannot be blank")
+        if len(v.encode("utf-8")) > 72:
+            raise ValueError("password too long ")
+        return v
+        
 
 class UserResponse(BaseModel):
     id:int

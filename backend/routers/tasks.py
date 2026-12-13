@@ -55,8 +55,10 @@ async def get_tasks(
     stmt = select(models.Task).where(models.Task.owner_id == current_user.id)
 
     if start_date:
-        stmt = stmt.where(models.Task.start_time >= start_date)
+        start_date = schemas._to_aware_utc(start_date)
+        stmt = stmt.where(models.Task.end_time >= start_date)
     if end_date:
+        end_date = schemas._to_aware_utc(end_date)
         stmt = stmt.where(models.Task.start_time <= end_date)
 
     stmt = stmt.order_by(models.Task.start_time.asc())
