@@ -1,13 +1,24 @@
-import { useState, useEffect, useCallback } from 'react';
-import type { Task, TaskCreateInput, TaskUpdateInput, TabType, TaskFilter } from './types/task';
-import { taskApi } from './services/api';
-import { TopNav } from './components/TopNav';
-import { HeroBanner } from './components/HeroBanner';
-import { ProgressCard } from './components/ProgressCard';
-import { CalendarTile } from './components/CalendarTile';
-import { AddPillButton } from './components/AddPillButton';
-import { TaskListSection } from './components/TaskListSection';
-import { BottomTabBar } from './components/BottomTabBar';
+import { useCallback, useEffect, useState } from 'react';
+import type {
+  TabType,
+  Task,
+  TaskCreateInput,
+  TaskUpdateInput,
+} from './types/task';
+import {
+  setUnauthorizedHandler,
+  taskApi,
+  tokenStorage,
+} from './services/api';
+import { AuthScreen } from './components/AuthScreen';
+import { Sidebar } from './components/Sidebar';
+import { Header } from './components/Header';
+import { AgendaView } from './components/AgendaView';
+import { ProgressGraph } from './components/ProgressGraph';
+import { PomodoroTimer } from './components/PomodoroTimer';
+import { usePomodoroTimer } from './hooks/usePomodoroTimer';
+import { RailFooterCard } from './components/RailFooterCard';
+import { MobileLayout } from './components/MobileLayout';
 import { TaskModal } from './components/TaskModal';
 import { CalendarModal } from './components/CalendarModal';
 import { RemindersModal } from './components/RemindersModal';
@@ -15,104 +26,139 @@ import { Toast } from './components/Toast';
 import type { ToastMessage } from './components/Toast';
 
 export function App() {
-  // State
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [isLiveBackend, setIsLiveBackend] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<TabType>('today');
-  const [filter, setFilter] = useState<TaskFilter>('all');
-  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() =>
+    Boolean(tokenStorage.getToken())
+  );
+  const [userEmail, setUserEmail] = useState<string | null>(() =>
+    tokenStorage.getEmail()
+  );
 
-  // Modals state
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(() =>
+    Boolean(tokenStorage.getToken())
+  );
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [activeTab, setActiveTab] = useState<TabType>('today');
+
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isCalendarModalOpen, setIsCalendarModalOpen] = useState(false);
   const [isRemindersModalOpen, setIsRemindersModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [modalDefaultDate, setModalDefaultDate] = useState<Date | undefined>(
+    undefined
+  );
 
-  // Toasts
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const timer = usePomodoroTimer(25 * 60);
 
-  const addToast = (
-    type: 'success' | 'error' | 'info',
-    text: string,
-    mascotMood?: 'running' | 'idea' | 'sleeping' | 'checklist'
-  ) => {
-    const id = Math.random().toString(36).substring(2, 9);
-    setToasts((prev) => [...prev, { id, type, text, mascotMood }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3500);
-  };
+  const addToast = useCallback(
+    (type: 'success' | 'error' | 'info', text: string) => {
+      const id = Math.random().toString(36).substring(2, 9);
+      setToasts((prev) => [...prev, { id, type, text }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3500);
+    },
+    []
+  );
 
-  const removeToast = (id: string) => {
+  const removeToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
+  }, []);
 
-  // Fetch tasks
+  const handleLogout = useCallback(
+    (expired = false) => {
+      tokenStorage.clear();
+      setIsAuthenticated(false);
+      setUserEmail(null);
+      setTasks([]);
+      setLoadError(null);
+      setSearchQuery('');
+      setIsDrawerOpen(false);
+      setIsAddModalOpen(false);
+      setIsEditModalOpen(false);
+      setIsCalendarModalOpen(false);
+      setIsRemindersModalOpen(false);
+      if (expired) {
+        addToast('error', 'Session expired. Please sign in again.');
+      }
+    },
+    [addToast]
+  );
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => handleLogout(true));
+    return () => setUnauthorizedHandler(null);
+  }, [handleLogout]);
+
   const loadTasks = useCallback(async () => {
+    if (!tokenStorage.getToken()) return;
     setIsLoading(true);
+    setLoadError(null);
     try {
-      const res = await taskApi.getTasks();
-      setTasks(res.tasks);
-      setIsLiveBackend(res.isLiveBackend);
-    } catch {
-      addToast('error', 'Could not load tasks');
+      const data = await taskApi.getTasks();
+      setTasks(data);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Could not load tasks';
+      setLoadError(message);
+      addToast('error', message);
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [addToast]);
 
   useEffect(() => {
-    let isMounted = true;
+    if (!isAuthenticated) return;
+    let cancelled = false;
     taskApi
       .getTasks()
-      .then((res) => {
-        if (isMounted) {
-          setTasks(res.tasks);
-          setIsLiveBackend(res.isLiveBackend);
-          setIsLoading(false);
+      .then((data) => {
+        if (!cancelled) {
+          setTasks(data);
+          setLoadError(null);
         }
       })
-      .catch(() => {
-        if (isMounted) {
-          setIsLoading(false);
-          addToast('error', 'Could not load tasks');
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          const message = err instanceof Error ? err.message : 'Could not load tasks';
+          setLoadError(message);
+          addToast('error', message);
         }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
       });
-
     return () => {
-      isMounted = false;
+      cancelled = true;
     };
-  }, []);
+  }, [isAuthenticated, addToast]);
 
-  // Derived counts
-  const uncompletedCount = tasks.filter((t) => !t.is_completed).length;
-  const completedCount = tasks.filter((t) => t.is_completed).length;
-  const remindersCount = tasks.filter((t) => !!t.remind).length;
-
-  // Handlers
   const handleToggleTask = async (taskId: number) => {
-    // Optimistic UI update
     setTasks((prev) =>
-      prev.map((t) => (t.id === taskId ? { ...t, is_completed: !t.is_completed } : t))
+      prev.map((t) =>
+        t.id === taskId ? { ...t, is_completed: !t.is_completed } : t
+      )
     );
-
     try {
-      const res = await taskApi.toggleTask(taskId);
-      setIsLiveBackend(res.isLiveBackend);
-      const isDone = res.task.is_completed;
+      const updated = await taskApi.toggleTask(taskId);
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
       addToast(
         'success',
-        isDone ? 'Task completed! ✨' : 'Task marked active',
-        isDone ? 'running' : 'checklist'
+        updated.is_completed ? 'Task completed' : 'Task marked active'
       );
     } catch (err: unknown) {
-      // Revert on error
       setTasks((prev) =>
-        prev.map((t) => (t.id === taskId ? { ...t, is_completed: !t.is_completed } : t))
+        prev.map((t) =>
+          t.id === taskId ? { ...t, is_completed: !t.is_completed } : t
+        )
       );
-      const message = err instanceof Error ? err.message : 'Failed to toggle task';
+      const message =
+        err instanceof Error ? err.message : 'Failed to update task';
       addToast('error', message);
     }
   };
@@ -120,176 +166,239 @@ export function App() {
   const handleDeleteTask = async (taskId: number) => {
     const previous = [...tasks];
     setTasks((prev) => prev.filter((t) => t.id !== taskId));
-
     try {
-      const res = await taskApi.deleteTask(taskId);
-      setIsLiveBackend(res.isLiveBackend);
+      await taskApi.deleteTask(taskId);
       addToast('info', 'Task deleted');
     } catch (err: unknown) {
       setTasks(previous);
-      const message = err instanceof Error ? err.message : 'Failed to delete task';
+      const message =
+        err instanceof Error ? err.message : 'Failed to delete task';
       addToast('error', message);
     }
   };
 
   const handleCreateTask = async (input: TaskCreateInput) => {
-    const res = await taskApi.createTask(input);
-    setTasks((prev) => [res.task, ...prev]);
-    setIsLiveBackend(res.isLiveBackend);
-    addToast('success', 'Task added to schedule! 📋', 'idea');
+    const created = await taskApi.createTask(input);
+    setTasks((prev) => [...prev, created]);
+    addToast('success', 'Task added');
   };
 
   const handleUpdateTask = async (taskId: number, updates: TaskUpdateInput) => {
-    const res = await taskApi.updateTask(taskId, updates);
-    setTasks((prev) => prev.map((t) => (t.id === taskId ? res.task : t)));
-    setIsLiveBackend(res.isLiveBackend);
-    addToast('success', 'Task details updated', 'checklist');
+    const updated = await taskApi.updateTask(taskId, updates);
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
+    addToast('success', 'Task updated');
   };
 
-  const handleOpenEdit = (task: Task) => {
+  const handleOpenAddModal = (date?: Date) => {
+    setModalDefaultDate(date ?? selectedDate);
+    setIsAddModalOpen(true);
+  };
+
+  const handleOpenEditModal = (task: Task) => {
     setEditingTask(task);
     setIsEditModalOpen(true);
   };
 
-  const handleTabChange = (tab: TabType) => {
-    setActiveTab(tab);
-    if (tab === 'today') {
-      setFilter('all');
-    } else if (tab === 'calendar') {
-      setIsCalendarModalOpen(true);
-    } else if (tab === 'reminders') {
-      setIsRemindersModalOpen(true);
-    }
-  };
+  const remindersCount = tasks.filter((t) => !!t.remind && !t.is_completed).length;
+
+  if (!isAuthenticated) {
+    return (
+      <>
+        <Toast toasts={toasts} onDismiss={removeToast} />
+        <AuthScreen
+          onAuthenticated={(email) => {
+            setUserEmail(email);
+            setIsLoading(true);
+            setIsAuthenticated(true);
+          }}
+        />
+      </>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-[#F3F5EE] text-[#15241B] flex flex-col items-center justify-start p-0 sm:py-6 sm:px-4 selection:bg-[#1E5338] selection:text-white relative">
+    <>
       <Toast toasts={toasts} onDismiss={removeToast} />
 
-      {/* Centered Mobile/Tablet Frame for high-end preview */}
-      <main className="w-full max-w-[480px] bg-[#FAF9F4] sm:rounded-[36px] sm:border sm:border-[#E2EAE4] sm:shadow-[0_20px_50px_rgba(21,36,27,0.06)] min-h-screen sm:min-h-[860px] flex flex-col px-4 sm:px-6 relative overflow-hidden">
-        {/* Top Navigation */}
-        <TopNav
-          isLiveBackend={isLiveBackend}
-          onRefresh={loadTasks}
+      {/* Mobile (< 768px) */}
+      <div className="md:hidden">
+        <MobileLayout
+          tasks={tasks}
+          selectedDate={selectedDate}
+          activeTab={activeTab}
+          searchQuery={searchQuery}
           isLoading={isLoading}
+          error={loadError}
+          remindersCount={remindersCount}
+          userEmail={userEmail}
+          timer={timer}
+          onTabChange={setActiveTab}
+          onSelectDate={setSelectedDate}
+          onSearchChange={setSearchQuery}
+          onRetry={loadTasks}
+          onToggleTask={handleToggleTask}
+          onEditTask={handleOpenEditModal}
+          onDeleteTask={handleDeleteTask}
+          onAddTask={() => handleOpenAddModal(selectedDate)}
+          onAddTaskForDate={(d) => handleOpenAddModal(d)}
+          onOpenCalendar={() => setIsCalendarModalOpen(true)}
+          onOpenReminders={() => setIsRemindersModalOpen(true)}
+          onLogout={() => handleLogout(false)}
         />
+      </div>
 
-        {/* Card 1: Top Dark Forest Green Card (HeroBanner) */}
-        <div className="mt-1">
-          <HeroBanner
-            uncompletedCount={uncompletedCount}
-            totalCount={tasks.length}
-            selectedDate={selectedDate}
-          />
-        </div>
-
-        {/* Card 2: Middle Vibrant Green Card (ProgressCard) */}
-        <div className="mt-3">
-          <ProgressCard
-            tasks={tasks}
-            completedCount={completedCount}
-            totalCount={tasks.length}
-          />
-        </div>
-
-        {/* Lower Section: Asymmetric Bento Grid directly matching Image 2 */}
-        <div className="grid grid-cols-12 gap-3 mt-3 mb-24 items-stretch">
-          {/* Left Tall Column: Task List */}
-          <div className="col-span-12 sm:col-span-7 flex flex-col">
-            <TaskListSection
+      {/* Tablet (768–1099px) & Desktop (>= 1100px) */}
+      <div className="hidden md:flex min-h-screen bg-transparent p-4 lg:p-6 items-stretch justify-center">
+        <div className="w-full max-w-[1400px] min-h-[calc(100vh-3rem)] bg-transparent rounded-[20px] border border-hairline shadow-[0_24px_60px_rgba(25,19,13,0.12)] overflow-hidden grid grid-cols-1 min-[1100px]:grid-cols-[232px_1fr_240px]">
+          {/* Desktop persistent sidebar (>= 1100px) */}
+          <div className="hidden min-[1100px]:block min-h-0">
+            <Sidebar
               tasks={tasks}
-              onToggle={handleToggleTask}
-              onDelete={handleDeleteTask}
-              onEdit={handleOpenEdit}
-              onAddTask={() => setIsAddModalOpen(true)}
-              filter={filter}
-              onFilterChange={setFilter}
+              selectedDate={selectedDate}
+              onSelectDate={setSelectedDate}
+              onToggleTask={handleToggleTask}
+              onEditTask={handleOpenEditModal}
+              onAddTask={() => handleOpenAddModal(selectedDate)}
+              onLogout={() => handleLogout(false)}
+              userEmail={userEmail}
             />
           </div>
 
-          {/* Right Column: Calendar Tile (top) + 148x94 Add Task Pill (bottom) */}
-          <div className="col-span-12 sm:col-span-5 flex flex-col justify-between gap-3">
-            <div className="flex-1">
-              <CalendarTile
-                selectedDate={selectedDate}
-                onOpenCalendar={() => setIsCalendarModalOpen(true)}
-                tasksCountForDay={tasks.filter((t) => t.start_time).length}
+          {/* Center column: Header + Agenda (+ Right rail dropped below on 768–1099px) */}
+          <div className="flex flex-col min-w-0 min-h-0">
+            <Header
+              selectedDate={selectedDate}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              onOpenCalendar={() => setIsCalendarModalOpen(true)}
+              onOpenReminders={() => setIsRemindersModalOpen(true)}
+              onNewTask={() => handleOpenAddModal(selectedDate)}
+              remindersCount={remindersCount}
+              onOpenDrawer={() => setIsDrawerOpen(true)}
+            />
+
+            <AgendaView
+              tasks={tasks}
+              selectedDate={selectedDate}
+              searchQuery={searchQuery}
+              isLoading={isLoading}
+              error={loadError}
+              onRetry={loadTasks}
+              onSelectDate={setSelectedDate}
+              onAddTaskForDate={(d) => handleOpenAddModal(d)}
+              onEditTask={handleOpenEditModal}
+              onToggleTask={handleToggleTask}
+              onDeleteTask={handleDeleteTask}
+            />
+
+            {/* Tablet right rail dropped below agenda (768–1099px) */}
+            <div className="min-[1100px]:hidden border-t border-hairline bg-transparent p-5 grid grid-cols-3 gap-4">
+              <ProgressGraph tasks={tasks} />
+              <PomodoroTimer
+                remainingSeconds={timer.remainingSeconds}
+                totalSeconds={timer.totalSeconds}
+                isRunning={timer.isRunning}
+                onToggle={timer.toggle}
+                onReset={timer.reset}
               />
-            </div>
-            <div className="shrink-0 flex justify-center">
-              <AddPillButton onAddTask={() => setIsAddModalOpen(true)} />
+              <RailFooterCard tasks={tasks} />
             </div>
           </div>
+
+          {/* Desktop right rail (>= 1100px) */}
+          <aside className="hidden min-[1100px]:flex flex-col justify-between gap-4 w-[240px] bg-transparent border-l border-hairline p-4 overflow-y-auto">
+            <div className="space-y-4">
+              <ProgressGraph tasks={tasks} />
+              <div className="border-t border-hairline pt-4">
+                <PomodoroTimer
+                  remainingSeconds={timer.remainingSeconds}
+                  totalSeconds={timer.totalSeconds}
+                  isRunning={timer.isRunning}
+                  onToggle={timer.toggle}
+                  onReset={timer.reset}
+                />
+              </div>
+            </div>
+            <RailFooterCard tasks={tasks} />
+          </aside>
         </div>
+      </div>
 
-        {/* Floating Bottom Tab Bar */}
-        <BottomTabBar
-          currentTab={activeTab}
-          onTabChange={handleTabChange}
-          onQuickAdd={() => setIsAddModalOpen(true)}
-          remindersCount={remindersCount}
-        />
+      {/* Tablet sidebar drawer (768–1099px) */}
+      {isDrawerOpen && (
+        <div className="fixed inset-0 z-50 hidden md:flex min-[1100px]:hidden">
+          <div
+            className="fixed inset-0 bg-ink/35"
+            onClick={() => setIsDrawerOpen(false)}
+          />
+          <div className="relative z-10 h-full bg-paper border-r border-hairline">
+            <Sidebar
+              tasks={tasks}
+              selectedDate={selectedDate}
+              onSelectDate={setSelectedDate}
+              onToggleTask={handleToggleTask}
+              onEditTask={handleOpenEditModal}
+              onAddTask={() => {
+                setIsDrawerOpen(false);
+                handleOpenAddModal(selectedDate);
+              }}
+              onLogout={() => handleLogout(false)}
+              userEmail={userEmail}
+              onCloseDrawer={() => setIsDrawerOpen(false)}
+            />
+          </div>
+        </div>
+      )}
 
-        {/* Modals */}
-        <TaskModal
-          isOpen={isAddModalOpen}
-          onClose={() => setIsAddModalOpen(false)}
-          onSubmitCreate={handleCreateTask}
-          defaultDate={selectedDate}
-        />
+      {/* Shared Modals */}
+      <TaskModal
+        isOpen={isAddModalOpen}
+        onClose={() => setIsAddModalOpen(false)}
+        onSubmitCreate={handleCreateTask}
+        defaultDate={modalDefaultDate ?? selectedDate}
+      />
 
-        <TaskModal
-          isOpen={isEditModalOpen}
-          onClose={() => {
-            setIsEditModalOpen(false);
-            setEditingTask(null);
-          }}
-          onSubmitUpdate={handleUpdateTask}
-          initialTask={editingTask}
-        />
+      <TaskModal
+        isOpen={isEditModalOpen}
+        onClose={() => {
+          setIsEditModalOpen(false);
+          setEditingTask(null);
+        }}
+        onSubmitUpdate={handleUpdateTask}
+        initialTask={editingTask}
+      />
 
-        <CalendarModal
-          isOpen={isCalendarModalOpen}
-          onClose={() => {
-            setIsCalendarModalOpen(false);
-            setActiveTab('today');
-          }}
-          tasks={tasks}
-          selectedDate={selectedDate}
-          onSelectDate={(d) => setSelectedDate(d)}
-          onAddTaskForDate={(d) => {
-            setSelectedDate(d);
-            setIsCalendarModalOpen(false);
-            setIsAddModalOpen(true);
-          }}
-          onToggleTask={handleToggleTask}
-        />
+      <CalendarModal
+        isOpen={isCalendarModalOpen}
+        onClose={() => {
+          setIsCalendarModalOpen(false);
+          setActiveTab('today');
+        }}
+        tasks={tasks}
+        selectedDate={selectedDate}
+        onSelectDate={(d) => setSelectedDate(d)}
+        onAddTaskForDate={(d) => {
+          setSelectedDate(d);
+          setIsCalendarModalOpen(false);
+          handleOpenAddModal(d);
+        }}
+        onToggleTask={handleToggleTask}
+      />
 
-        <RemindersModal
-          isOpen={isRemindersModalOpen}
-          onClose={() => {
-            setIsRemindersModalOpen(false);
-            setActiveTab('today');
-          }}
-          tasks={tasks}
-          onToggleTask={handleToggleTask}
-          onEditTask={(t) => {
-            setIsRemindersModalOpen(false);
-            handleOpenEdit(t);
-          }}
-        />
-      </main>
-
-      {/* Subtle branding watermark on desktop backdrop */}
-      <footer className="hidden sm:flex items-center gap-2 mt-4 text-xs font-semibold text-[#8A9A8F] select-none">
-        <span>DO-do List</span>
-        <span>•</span>
-        <span>Forest Green & Warm Cream Aesthetic</span>
-        <span>•</span>
-        <span>FastAPI Ready</span>
-      </footer>
-    </div>
+      <RemindersModal
+        isOpen={isRemindersModalOpen}
+        onClose={() => {
+          setIsRemindersModalOpen(false);
+          setActiveTab('today');
+        }}
+        tasks={tasks}
+        onToggleTask={handleToggleTask}
+        onEditTask={(t) => {
+          setIsRemindersModalOpen(false);
+          handleOpenEditModal(t);
+        }}
+      />
+    </>
   );
 }
 
