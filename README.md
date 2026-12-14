@@ -64,10 +64,10 @@ The frontend expects the API at `http://localhost:8000` by default.
 
 - [x] Core CRUD backend
 - [x] Today screen (hero, task cards, add task)
-- [ ] User login
-- [ ] Calendar view
-- [ ] Tasks for specific dates
-- [ ] Deployment
+- [x] User login
+- [x] Calendar view
+- [x] Tasks for specific dates
+- [x] Deployment
 
 ## Author
 
