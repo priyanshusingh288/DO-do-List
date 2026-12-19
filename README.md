@@ -10,7 +10,6 @@ A calm, minimal to-do app with a FastAPI backend and a React frontend. Named aft
 - Mark tasks complete with a tap
 - Filter tasks by date range
 - Delete tasks you no longer need
-- Forest-green, cream-toned UI with a dodo mascot
 
 ## Tech Stack
 
